@@ -442,6 +442,7 @@ export default function Jobs() {
                 >
                   <option value="website">Website</option>
                   <option value="feed">RSS / Atom Feed</option>
+                  <option value="json">JSON API</option>
                 </select>
               </div>
             </div>

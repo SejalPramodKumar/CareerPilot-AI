@@ -4,7 +4,7 @@ import { getProfile, updateProfile } from "./api";
 import "./Preferences.css";
 
 const domainOptions = [
-  "Software Development",
+  "Software Engineering",
   "AI / Machine Learning",
   "Data Science",
   "Web Development",
@@ -25,6 +25,8 @@ const roleOptions = [
   "DevOps Engineer",
 ];
 
+const employmentOptions = ["Full-time", "Part-time", "Internship", "Contract"];
+
 function Preferences() {
   const [domains, setDomains] = useState([]);
   const [roles, setRoles] = useState([]);
@@ -32,6 +34,8 @@ function Preferences() {
   const [locations, setLocations] = useState("");
   const [experience, setExperience] = useState("Fresher");
   const [education, setEducation] = useState("");
+  const [minSalary, setMinSalary] = useState("");
+  const [employmentTypes, setEmploymentTypes] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -49,6 +53,8 @@ function Preferences() {
         setLocations((profile.locations || []).join(", "));
         setExperience(profile.experience_level || "Fresher");
         setEducation(profile.education || "");
+        setMinSalary(profile.min_salary ?? "");
+        setEmploymentTypes(profile.preferred_employment_types || []);
       } catch (error) {
         setMessage(error.message);
         setMessageType("error");
@@ -81,6 +87,8 @@ function Preferences() {
         locations: locations.split(",").map((s) => s.trim()).filter(Boolean),
         experience_level: experience,
         education,
+        min_salary: minSalary === "" ? null : Number(minSalary),
+        preferred_employment_types: employmentTypes,
       });
 
       setMessage("Your career preferences have been saved successfully.");
@@ -94,11 +102,7 @@ function Preferences() {
   }
 
   if (loading) {
-    return (
-      <div className="preferences-loading">
-        Loading your career preferences...
-      </div>
-    );
+    return <div className="preferences-loading">Loading your career preferences...</div>;
   }
 
   return (
@@ -112,7 +116,6 @@ function Preferences() {
             We'll use these details to discover relevant opportunities.
           </p>
         </div>
-
         <div className="preferences-header-icon">✧</div>
       </div>
 
@@ -125,15 +128,12 @@ function Preferences() {
               <p>Which industries or technology areas interest you?</p>
             </div>
           </div>
-
           <div className="preference-options">
             {domainOptions.map((item) => (
               <button
                 type="button"
                 key={item}
-                className={`preference-chip ${
-                  domains.includes(item) ? "active" : ""
-                }`}
+                className={`preference-chip ${domains.includes(item) ? "active" : ""}`}
                 onClick={() => toggleItem(item, domains, setDomains)}
               >
                 <span>{domains.includes(item) ? "✓" : "+"}</span>
@@ -151,15 +151,12 @@ function Preferences() {
               <p>Select the positions you want to apply for.</p>
             </div>
           </div>
-
           <div className="preference-options">
             {roleOptions.map((item) => (
               <button
                 type="button"
                 key={item}
-                className={`preference-chip ${
-                  roles.includes(item) ? "active" : ""
-                }`}
+                className={`preference-chip ${roles.includes(item) ? "active" : ""}`}
                 onClick={() => toggleItem(item, roles, setRoles)}
               >
                 <span>{roles.includes(item) ? "✓" : "+"}</span>
@@ -177,12 +174,11 @@ function Preferences() {
               <p>Add skills separated by commas.</p>
             </div>
           </div>
-
           <input
             className="preference-input"
             value={skills}
             onChange={(e) => setSkills(e.target.value)}
-            placeholder="Java, Python, React, SQL, Machine Learning"
+            placeholder="Java, Python, React, SQL"
           />
         </div>
 
@@ -194,7 +190,6 @@ function Preferences() {
               <p>Choose cities or mention remote opportunities.</p>
             </div>
           </div>
-
           <input
             className="preference-input"
             value={locations}
@@ -211,7 +206,6 @@ function Preferences() {
               <p>Help us identify opportunities matching your background.</p>
             </div>
           </div>
-
           <div className="preference-fields">
             <div>
               <label>Experience level</label>
@@ -227,7 +221,6 @@ function Preferences() {
                 <option>5+ years</option>
               </select>
             </div>
-
             <div>
               <label>Education</label>
               <input
@@ -240,6 +233,47 @@ function Preferences() {
           </div>
         </div>
 
+        <div className="preference-section">
+          <div className="preference-title">
+            <span className="preference-number">06</span>
+            <div>
+              <h3>Minimum expected salary (annual)</h3>
+              <p>Enter your minimum expected annual salary in INR.</p>
+            </div>
+          </div>
+          <input
+            className="preference-input"
+            type="number"
+            min="0"
+            value={minSalary}
+            onChange={(e) => setMinSalary(e.target.value)}
+            placeholder="Example: 500000"
+          />
+        </div>
+
+        <div className="preference-section">
+          <div className="preference-title">
+            <span className="preference-number">07</span>
+            <div>
+              <h3>Employment type</h3>
+              <p>Select the types of opportunities you prefer.</p>
+            </div>
+          </div>
+          <div className="preference-options">
+            {employmentOptions.map((item) => (
+              <button
+                type="button"
+                key={item}
+                className={`preference-chip ${employmentTypes.includes(item) ? "active" : ""}`}
+                onClick={() => toggleItem(item, employmentTypes, setEmploymentTypes)}
+              >
+                <span>{employmentTypes.includes(item) ? "✓" : "+"}</span>
+                {item}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {message && (
           <div className={`preference-message ${messageType}`}>
             {message}
@@ -248,11 +282,7 @@ function Preferences() {
 
         <div className="preference-submit">
           <p>Your preferences can be updated anytime.</p>
-          <button
-            type="submit"
-            className="primary-button"
-            disabled={saving}
-          >
+          <button type="submit" className="primary-button" disabled={saving}>
             {saving ? "Saving..." : "Save My Preferences →"}
           </button>
         </div>
