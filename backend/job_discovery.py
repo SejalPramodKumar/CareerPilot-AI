@@ -215,65 +215,74 @@ def clean_text(value) -> str:
 # 5. NORMALIZE JOB INFORMATION
 # ============================================================
 
+
 def normalize_job(job: dict, source_url: str) -> dict:
     """
-    Converts job data into a consistent format.
-
-    Different websites use different field names.
-    This function creates one standard structure for all sources.
+    Converts JSON-LD and job-board API data into one standard format.
     """
 
-    title = clean_text(
-        job.get("title") or job.get("name")
-    )
+    title = clean_text(job.get("title") or job.get("name"))
 
-    company_data = job.get("hiringOrganization", {})
+    # Company: JSON-LD or Arbeitnow
+    company_data = (
+        job.get("hiringOrganization")
+        or job.get("company_name")
+        or job.get("company")
+        or ""
+    )
 
     if isinstance(company_data, dict):
         company = clean_text(company_data.get("name"))
     else:
         company = clean_text(company_data)
 
-    location_data = job.get("jobLocation", "")
+    # Location: JSON-LD or Arbeitnow
+    location_data = job.get("jobLocation") or job.get("location") or ""
 
     if isinstance(location_data, list):
         location_data = location_data[0] if location_data else ""
 
     if isinstance(location_data, dict):
-        address = location_data.get("address", {})
+        address = location_data.get("address", location_data)
 
         if isinstance(address, dict):
-            location = ", ".join(
-                filter(
-                    None,
-                    [
-                        clean_text(address.get("addressLocality")),
-                        clean_text(address.get("addressRegion")),
-                        clean_text(address.get("addressCountry")),
-                    ],
-                )
-            )
+            location = ", ".join(filter(None, [
+                clean_text(address.get("addressLocality")),
+                clean_text(address.get("addressRegion")),
+                clean_text(address.get("addressCountry")),
+            ]))
         else:
             location = clean_text(address)
     else:
         location = clean_text(location_data)
 
+    # Description
     description = clean_text(job.get("description"))
 
+    # Application URL
     application_url = (
         job.get("url")
         or job.get("applicationUrl")
+        or job.get("application_url")
         or source_url
     )
+    application_url = urljoin(source_url, str(application_url))
 
-    application_url = urljoin(source_url, application_url)
-
-    employment_type = job.get("employmentType", "")
+    # Employment type
+    employment_type = (
+        job.get("employmentType")
+        or job.get("job_types")
+        or ""
+    )
 
     if isinstance(employment_type, list):
-        employment_type = ", ".join(employment_type)
+        employment_type = ", ".join(
+            clean_text(item) for item in employment_type
+        )
 
+    # Salary
     salary_data = job.get("baseSalary", {})
+    salary = clean_text(job.get("salary"))
 
     if isinstance(salary_data, dict):
         salary_value = salary_data.get("value", {})
@@ -284,19 +293,24 @@ def normalize_job(job: dict, source_url: str) -> dict:
             currency = salary_data.get("currency", "")
 
             if minimum is not None or maximum is not None:
-                salary = (
-                    f"{minimum or '?'} - {maximum or '?'} {currency}"
-                )
-            else:
-                salary = ""
-        else:
+                salary = f"{minimum or '?'} - {maximum or '?'} {currency}"
+        elif salary_value:
             salary = clean_text(salary_value)
-    else:
+
+    elif salary_data:
         salary = clean_text(salary_data)
 
+    # Experience
     experience = clean_text(
         job.get("experienceRequirements")
+        or job.get("experience")
     )
+
+    # Skills/tags
+    skills = job.get("tags") or job.get("skills") or []
+    if not isinstance(skills, list):
+        skills = [skills]
+    skills = [clean_text(skill) for skill in skills if clean_text(skill)]
 
     return {
         "title": title,
@@ -307,7 +321,7 @@ def normalize_job(job: dict, source_url: str) -> dict:
         "salary": salary,
         "experience": experience,
         "employment_type": clean_text(employment_type),
-        "skills": [],
+        "skills": skills,
         "source_name": urlparse(source_url).hostname,
         "dedupe_key": generate_dedupe_key(
             title,
@@ -315,7 +329,6 @@ def normalize_job(job: dict, source_url: str) -> dict:
             application_url,
         ),
     }
-
 
 # ============================================================
 # 6. GENERATE DUPLICATE-PREVENTION KEY
@@ -493,47 +506,43 @@ def extract_jobs_from_html(html: str, source_url: str) -> list:
 # 10. EXTRACT JOBS FROM RSS OR ATOM FEEDS
 # ============================================================
 
+
 def extract_jobs_from_feed(xml_content: str, source_url: str) -> list:
     """
-    Reads RSS and Atom feed entries.
-
-    Feed items are treated as job opportunities when they
-    provide a title and description or summary.
+    Reads RSS and Atom feed entries safely.
     """
 
     jobs = []
 
     try:
         root = ET.fromstring(xml_content)
-
     except ET.ParseError:
         raise ValueError("The source is not a valid XML feed.")
 
-    # RSS uses <item>; Atom commonly uses <entry>.
     entries = root.findall(".//item")
 
     if not entries:
         entries = root.findall(".//{*}entry")
 
     for entry in entries:
-
         title_element = entry.find("title")
-        description_element = (
-            entry.find("description")
-            or entry.find("{*}summary")
-            or entry.find("{*}content")
-        )
+
+        description_element = entry.find("description")
+        if description_element is None:
+            description_element = entry.find("{*}summary")
+        if description_element is None:
+            description_element = entry.find("{*}content")
 
         link_element = entry.find("link")
 
         title = (
-            title_element.text
-            if title_element is not None
+            title_element.text.strip()
+            if title_element is not None and title_element.text
             else ""
         )
 
         description = (
-            description_element.text
+            "".join(description_element.itertext()).strip()
             if description_element is not None
             else ""
         )
@@ -567,37 +576,87 @@ def extract_jobs_from_feed(xml_content: str, source_url: str) -> list:
 
     return jobs
 
+def extract_jobs_from_json(json_content: str, source_url: str) -> list:
+    """
+    Extracts jobs from JSON APIs such as Arbeitnow.
+    """
+
+    try:
+        payload = json.loads(json_content)
+    except json.JSONDecodeError:
+        raise ValueError("The source is not valid JSON.")
+
+    # Support APIs returning either a list or a dictionary.
+    if isinstance(payload, list):
+        job_records = payload
+    elif isinstance(payload, dict):
+        job_records = payload.get("data")
+
+        if job_records is None:
+            job_records = payload.get("jobs")
+
+        if job_records is None:
+            job_records = payload.get("results")
+    else:
+        raise ValueError("Unsupported JSON response structure.")
+
+    if not isinstance(job_records, list):
+        raise ValueError("No job list found in the JSON response.")
+
+    jobs = []
+
+    for record in job_records:
+        if not isinstance(record, dict):
+            continue
+
+        normalized = normalize_job(record, source_url)
+
+        if normalized["title"]:
+            jobs.append(normalized)
+
+    return jobs
 
 # ============================================================
 # 11. DISCOVER JOBS FROM A SOURCE
 # ============================================================
 
+
 def discover_jobs(source_url: str, source_type: str = "website") -> list:
     """
     Main function used by the backend to collect jobs.
 
-    Parameters:
-        source_url:
-            Public website or feed URL.
-
-        source_type:
-            'website' for public HTML pages.
-            'rss' for RSS or Atom feeds.
-
-    Returns:
-        A list of normalized job dictionaries.
+    Supports:
+    - Public HTML websites
+    - RSS/Atom feeds
+    - JSON job APIs
     """
 
     content = fetch_page(source_url)
+    content_start = content.lstrip()
 
-    if source_type.lower() in ("rss", "atom", "feed"):
+    source_type = source_type.lower()
+
+    # Explicit RSS/Atom sources
+    if source_type in ("rss", "atom", "feed"):
         return extract_jobs_from_feed(content, source_url)
 
-    # Some websites return XML even when added as a website.
-    if content.lstrip().startswith("<?xml"):
+    # Explicit JSON API sources
+    if source_type in ("json", "api", "json_api"):
+        return extract_jobs_from_json(content, source_url)
+
+    # Automatically detect JSON responses
+    if content_start.startswith("{") or content_start.startswith("["):
+        try:
+            return extract_jobs_from_json(content, source_url)
+        except ValueError:
+            pass
+
+    # Detect XML responses
+    if content_start.startswith("<?xml") or content_start.startswith("<rss"):
         try:
             return extract_jobs_from_feed(content, source_url)
         except ValueError:
             pass
 
+    # Default to HTML extraction
     return extract_jobs_from_html(content, source_url)

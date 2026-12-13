@@ -96,7 +96,14 @@ def build_discovered_job_data(
 
     title = job_data.get("title") or "Untitled job"
 
-    dedupe_key = generate_dedupe_key(job_data)
+    dedupe_key = (
+    job_data.get("dedupe_key")
+    or generate_dedupe_key(
+        job_data.get("title", ""),
+        job_data.get("company", ""),
+        job_data.get("application_url", ""),
+    )
+)
 
     match_result = match_job_to_profile(
         job_data,
