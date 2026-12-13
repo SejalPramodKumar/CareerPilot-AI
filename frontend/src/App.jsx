@@ -1,4 +1,4 @@
-
+import ResumeAnalysis from "./ResumeAnalysis";
 import { useState } from "react";
 import {
   registerUser,
@@ -311,17 +311,7 @@ function App() {
 
        {activeTab === "Discover Jobs" && <Jobs />}
 
-        {activeTab === "Resume Analysis" && (
-          <section className="placeholder-section">
-            <div className="placeholder-icon">✧</div>
-            <span className="eyebrow">RESUME INTELLIGENCE</span>
-            <h1>Make your resume work smarter.</h1>
-            <p>
-              Resume upload, skill extraction, job matching
-              and improvement suggestions will be available here.
-            </p>
-          </section>
-        )}
+       {activeTab === "Resume Analysis" && <ResumeAnalysis />}
       </main>
     </div>
   );

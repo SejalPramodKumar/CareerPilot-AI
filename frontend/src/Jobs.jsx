@@ -1,42 +1,20 @@
 
 import { useEffect, useState } from "react";
+import {
+  getJobs,
+  addJob,
+  deleteJob,
+  getJobSources,
+  addJobSource,
+  deleteJobSource,
+  syncJobSources,
+  getDiscoveredJobs,
+  getGmailStatus,
+  connectGmail,
+  syncGmail,
+} from "./api";
+
 import "./Jobs.css";
-
-const API_URL = "/api";
-
-function getToken() {
-  return localStorage.getItem("access_token");
-}
-
-async function apiRequest(endpoint, options = {}) {
-  const response = await fetch(`${API_URL}${endpoint}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${getToken()}`,
-      ...options.headers,
-    },
-  });
-
-  const text = await response.text();
-  let data = {};
-
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    throw new Error("Invalid response from server.");
-  }
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      localStorage.removeItem("access_token");
-    }
-
-    throw new Error(data.detail || "Something went wrong.");
-  }
-
-  return data;
-}
 
 const emptyForm = {
   title: "",
@@ -44,38 +22,105 @@ const emptyForm = {
   location: "",
   description: "",
   application_url: "",
-  source: "Manual",
 };
 
+const emptySourceForm = {
+  name: "",
+  url: "",
+  source_type: "website",
+};
+
+// Safely convert API responses into arrays.
+function toArray(data) {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.items)) return data.items;
+  if (Array.isArray(data?.jobs)) return data.jobs;
+  return [];
+}
+
 export default function Jobs() {
+  // Manual jobs
   const [jobs, setJobs] = useState([]);
+
+  // Automatically discovered jobs
+  const [discoveredJobs, setDiscoveredJobs] = useState([]);
+
+  // User-added websites
+  const [sources, setSources] = useState([]);
+
+  // Gmail connection status
+  const [gmailConnected, setGmailConnected] = useState(false);
+
+  // Form states
   const [form, setForm] = useState(emptyForm);
+  const [sourceForm, setSourceForm] = useState(emptySourceForm);
+
   const [showForm, setShowForm] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [showSourceForm, setShowSourceForm] = useState(false);
+
+  // UI states
+  const [activeView, setActiveView] = useState("all");
   const [search, setSearch] = useState("");
 
-  async function loadJobs() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  // Load all job-related information.
+  async function loadData() {
     setLoading(true);
     setError("");
 
     try {
-      const data = await apiRequest("/jobs");
-      setJobs(data);
+      const results = await Promise.allSettled([
+        getJobs(),
+        getDiscoveredJobs(),
+        getJobSources(),
+        getGmailStatus(),
+      ]);
+
+      const [manualResult, discoveredResult, sourcesResult, gmailResult] =
+        results;
+
+      if (manualResult.status === "fulfilled") {
+        setJobs(toArray(manualResult.value));
+      } else {
+        throw manualResult.reason;
+      }
+
+      if (discoveredResult.status === "fulfilled") {
+        setDiscoveredJobs(toArray(discoveredResult.value));
+      }
+
+      if (sourcesResult.status === "fulfilled") {
+        setSources(toArray(sourcesResult.value));
+      }
+
+      if (gmailResult.status === "fulfilled") {
+        setGmailConnected(
+          Boolean(
+            gmailResult.value?.connected ??
+            gmailResult.value?.is_connected ??
+            gmailResult.value?.is_active
+          )
+        );
+      }
     } catch (err) {
-      setError(err.message);
+      setError(err.message || "Unable to load jobs.");
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadJobs();
+    loadData();
   }, []);
 
-  function handleChange(event) {
+  // Handle manual job form changes.
+  function handleJobChange(event) {
     const { name, value } = event.target;
 
     setForm((previous) => ({
@@ -84,27 +129,28 @@ export default function Jobs() {
     }));
   }
 
-  async function handleSubmit(event) {
+  // Add a manually entered job.
+  async function handleJobSubmit(event) {
     event.preventDefault();
+
     setSaving(true);
     setError("");
     setSuccess("");
 
     try {
-      await apiRequest("/jobs", {
-        method: "POST",
-        body: JSON.stringify({
-          ...form,
-          company: form.company.trim() || "Not specified",
-          location: form.location.trim() || "Not specified",
-          application_url: form.application_url.trim() || null,
-        }),
+      await addJob({
+        ...form,
+        title: form.title.trim(),
+        company: form.company.trim() || "Not specified",
+        location: form.location.trim() || "Not specified",
+        application_url: form.application_url.trim() || null,
       });
 
       setForm(emptyForm);
       setShowForm(false);
       setSuccess("Job added successfully!");
-      await loadJobs();
+
+      await loadData();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -112,20 +158,17 @@ export default function Jobs() {
     }
   }
 
-  async function handleDelete(jobId) {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this job?"
-    );
-
-    if (!confirmed) return;
+  // Delete a manually saved job.
+  async function handleDeleteJob(jobId) {
+    if (!window.confirm("Are you sure you want to delete this job?")) {
+      return;
+    }
 
     setError("");
     setSuccess("");
 
     try {
-      await apiRequest(`/jobs/${jobId}`, {
-        method: "DELETE",
-      });
+      await deleteJob(jobId);
 
       setJobs((previous) =>
         previous.filter((job) => job.id !== jobId)
@@ -137,57 +180,209 @@ export default function Jobs() {
     }
   }
 
-  const filteredJobs = jobs.filter((job) => {
+  // Handle website source form changes.
+  function handleSourceChange(event) {
+    const { name, value } = event.target;
+
+    setSourceForm((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+  }
+
+  // Add a website or job-feed source.
+  async function handleAddSource(event) {
+    event.preventDefault();
+
+    setSaving(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      await addJobSource({
+        name: sourceForm.name.trim(),
+        url: sourceForm.url.trim(),
+        source_type: sourceForm.source_type,
+      });
+
+      setSourceForm(emptySourceForm);
+      setShowSourceForm(false);
+      setSuccess("Job source added successfully.");
+
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Delete a website source.
+  async function handleDeleteSource(sourceId) {
+    if (!window.confirm("Remove this job source?")) {
+      return;
+    }
+
+    setError("");
+
+    try {
+      await deleteJobSource(sourceId);
+
+      setSources((previous) =>
+        previous.filter((source) => source.id !== sourceId)
+      );
+
+      setSuccess("Job source removed.");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  // Synchronize jobs from all active website sources.
+  async function handleWebsiteSync() {
+    setSyncing(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      const result = await syncJobSources();
+
+      await loadData();
+
+      setSuccess(
+        `Website sync completed. ${result.jobs_added ?? 0} new jobs added.`
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  // Start Gmail OAuth authorization.
+  async function handleGmailConnect() {
+    setError("");
+
+    try {
+      const result = await connectGmail();
+
+      const authorizationUrl =
+        result.authorization_url || result.url;
+
+      if (!authorizationUrl) {
+        throw new Error("Authorization URL was not returned by the server.");
+      }
+
+      window.location.assign(authorizationUrl);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  // Synchronize Gmail job-alert emails.
+  async function handleGmailSync() {
+    setSyncing(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      const result = await syncGmail();
+
+      await loadData();
+
+      setSuccess(
+        `Gmail sync completed. ${result.jobs_added ?? 0} new jobs added from ${result.emails_fetched ?? 0} emails.`
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  // Combine manual and discovered jobs for display.
+  const allJobs = [
+    ...jobs.map((job) => ({
+      ...job,
+      display_source: job.source || "Manual",
+      is_discovered: false,
+    })),
+    ...discoveredJobs.map((job) => ({
+      ...job,
+      display_source: job.source_name || "Discovered",
+      is_discovered: true,
+    })),
+  ];
+
+  // Apply search and selected view.
+  const filteredJobs = allJobs.filter((job) => {
     const query = search.toLowerCase();
 
-    return (
-      job.title.toLowerCase().includes(query) ||
-      job.company.toLowerCase().includes(query) ||
-      job.location.toLowerCase().includes(query)
+    const matchesSearch = [
+      job.title,
+      job.company,
+      job.location,
+      job.description,
+    ].some((value) =>
+      String(value || "").toLowerCase().includes(query)
     );
+
+    const matchesView =
+      activeView === "all" ||
+      (activeView === "manual" && !job.is_discovered) ||
+      (activeView === "discovered" && job.is_discovered);
+
+    return matchesSearch && matchesView;
   });
+
+  const skillsCount = allJobs.reduce(
+    (total, job) => total + (job.skills?.length || 0),
+    0
+  );
 
   return (
     <div className="jobs-page">
+
+      {/* Page heading */}
       <div className="jobs-heading">
         <div>
           <span className="section-eyebrow">CAREER OPPORTUNITIES</span>
           <h1>Discover Jobs</h1>
           <p>
-            Collect opportunities and organize your job search in one place.
+            Discover opportunities from websites, Gmail alerts and manual entries.
           </p>
         </div>
 
         <button
           className="add-job-button"
-          onClick={() => {
-            setShowForm(!showForm);
-            setError("");
-            setSuccess("");
-          }}
+          onClick={() => setShowForm(!showForm)}
         >
           {showForm ? "Close Form" : "+ Add Job"}
         </button>
       </div>
 
+      {/* Summary cards */}
       <div className="jobs-stats">
         <div className="job-stat-card">
           <span className="job-stat-icon">▤</span>
           <div>
-            <strong>{jobs.length}</strong>
-            <span>Saved Jobs</span>
+            <strong>{allJobs.length}</strong>
+            <span>Total Jobs</span>
           </div>
         </div>
 
         <div className="job-stat-card">
           <span className="job-stat-icon">✦</span>
           <div>
-            <strong>
-              {jobs.reduce(
-                (total, job) => total + (job.skills?.length || 0),
-                0
-              )}
-            </strong>
+            <strong>{discoveredJobs.length}</strong>
+            <span>Discovered Jobs</span>
+          </div>
+        </div>
+
+        <div className="job-stat-card">
+          <span className="job-stat-icon">◎</span>
+          <div>
+            <strong>{skillsCount}</strong>
             <span>Skills Detected</span>
           </div>
         </div>
@@ -196,8 +391,129 @@ export default function Jobs() {
       {error && <div className="jobs-alert error">{error}</div>}
       {success && <div className="jobs-alert success">{success}</div>}
 
+      {/* Job source management */}
+      <section className="job-source-section">
+        <div className="jobs-list-heading">
+          <div>
+            <h2>Automatic Job Discovery</h2>
+            <p>Connect your sources to collect job opportunities.</p>
+          </div>
+
+          <button
+            className="add-job-button"
+            onClick={() => setShowSourceForm(!showSourceForm)}
+          >
+            {showSourceForm ? "Close" : "+ Add Website"}
+          </button>
+        </div>
+
+        {showSourceForm && (
+          <form className="job-form" onSubmit={handleAddSource}>
+            <div className="job-form-grid">
+              <div className="job-field">
+                <label>Source Name *</label>
+                <input
+                  name="name"
+                  value={sourceForm.name}
+                  onChange={handleSourceChange}
+                  placeholder="e.g. Company Careers"
+                  required
+                />
+              </div>
+
+              <div className="job-field">
+                <label>Website or Feed URL *</label>
+                <input
+                  type="url"
+                  name="url"
+                  value={sourceForm.url}
+                  onChange={handleSourceChange}
+                  placeholder="https://example.com/careers"
+                  required
+                />
+              </div>
+
+              <div className="job-field">
+                <label>Source Type</label>
+                <select
+                  name="source_type"
+                  value={sourceForm.source_type}
+                  onChange={handleSourceChange}
+                >
+                  <option value="website">Website</option>
+                  <option value="feed">RSS / Atom Feed</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="job-form-footer">
+              <span>
+                Only accessible public pages and supported feeds can be synchronized.
+              </span>
+
+              <button type="submit" disabled={saving}>
+                {saving ? "Adding..." : "Add Source"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="source-list">
+          {sources.length === 0 ? (
+            <p>No website sources added yet.</p>
+          ) : (
+            sources.map((source) => (
+              <div className="source-item" key={source.id}>
+                <div>
+                  <strong>{source.name}</strong>
+                  <p>{source.url}</p>
+                  <span>
+                    {source.is_active ? "Active" : "Inactive"}
+                  </span>
+                </div>
+
+                <button
+                  className="delete-job-button"
+                  onClick={() => handleDeleteSource(source.id)}
+                  title="Remove source"
+                >
+                  ×
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="source-actions">
+          <button
+            className="primary-button"
+            onClick={handleWebsiteSync}
+            disabled={syncing || sources.length === 0}
+          >
+            {syncing ? "Synchronizing..." : "↻ Sync Website Sources"}
+          </button>
+
+          <button
+            className="primary-button"
+            onClick={gmailConnected ? handleGmailSync : handleGmailConnect}
+            disabled={syncing}
+          >
+            {gmailConnected
+              ? syncing
+                ? "Synchronizing..."
+                : "↻ Sync Gmail Alerts"
+              : "Connect Gmail"}
+          </button>
+
+          <span className="gmail-status">
+            Gmail: {gmailConnected ? "Connected" : "Not connected"}
+          </span>
+        </div>
+      </section>
+
+      {/* Manual job form */}
       {showForm && (
-        <form className="job-form" onSubmit={handleSubmit}>
+        <form className="job-form" onSubmit={handleJobSubmit}>
           <div className="job-form-heading">
             <div>
               <h2>Add a new opportunity</h2>
@@ -211,10 +527,8 @@ export default function Jobs() {
               <input
                 name="title"
                 value={form.title}
-                onChange={handleChange}
+                onChange={handleJobChange}
                 placeholder="e.g. Software Engineer"
-                minLength={2}
-                maxLength={250}
                 required
               />
             </div>
@@ -224,9 +538,8 @@ export default function Jobs() {
               <input
                 name="company"
                 value={form.company}
-                onChange={handleChange}
+                onChange={handleJobChange}
                 placeholder="e.g. Google"
-                maxLength={250}
               />
             </div>
 
@@ -235,9 +548,8 @@ export default function Jobs() {
               <input
                 name="location"
                 value={form.location}
-                onChange={handleChange}
+                onChange={handleJobChange}
                 placeholder="e.g. Bengaluru / Remote"
-                maxLength={250}
               />
             </div>
 
@@ -247,8 +559,8 @@ export default function Jobs() {
                 type="url"
                 name="application_url"
                 value={form.application_url}
-                onChange={handleChange}
-                placeholder="https://company.com/careers/..."
+                onChange={handleJobChange}
+                placeholder="https://company.com/careers"
               />
             </div>
           </div>
@@ -258,16 +570,15 @@ export default function Jobs() {
             <textarea
               name="description"
               value={form.description}
-              onChange={handleChange}
-              placeholder="Paste the complete job description here..."
+              onChange={handleJobChange}
+              placeholder="Paste the job description..."
               rows={7}
-              minLength={10}
               required
             />
           </div>
 
           <div className="job-form-footer">
-            <span>Skills will be extracted automatically.</span>
+            <span>Save a job to analyze it against your resume later.</span>
 
             <button type="submit" disabled={saving}>
               {saving ? "Saving..." : "Save Job"}
@@ -276,10 +587,11 @@ export default function Jobs() {
         </form>
       )}
 
+      {/* Job list */}
       <div className="jobs-list-heading">
         <div>
           <h2>Your Opportunities</h2>
-          <p>{jobs.length} jobs saved in your workspace</p>
+          <p>{allJobs.length} jobs in your workspace</p>
         </div>
 
         <input
@@ -290,6 +602,29 @@ export default function Jobs() {
         />
       </div>
 
+      <div className="job-view-tabs">
+        <button
+          className={activeView === "all" ? "active" : ""}
+          onClick={() => setActiveView("all")}
+        >
+          All Jobs
+        </button>
+
+        <button
+          className={activeView === "manual" ? "active" : ""}
+          onClick={() => setActiveView("manual")}
+        >
+          Manual Jobs
+        </button>
+
+        <button
+          className={activeView === "discovered" ? "active" : ""}
+          onClick={() => setActiveView("discovered")}
+        >
+          Discovered Jobs
+        </button>
+      </div>
+
       {loading ? (
         <div className="jobs-empty">
           <div className="jobs-loader" />
@@ -298,54 +633,47 @@ export default function Jobs() {
       ) : filteredJobs.length === 0 ? (
         <div className="jobs-empty">
           <div className="empty-job-icon">⌕</div>
-          <h3>{jobs.length ? "No matching jobs" : "No jobs added yet"}</h3>
+          <h3>No matching jobs</h3>
           <p>
-            {jobs.length
-              ? "Try searching with another title, company or location."
-              : "Start building your personal job collection by adding your first opportunity."}
+            Add a job manually or connect a source to discover opportunities.
           </p>
-
-          {!jobs.length && (
-            <button
-              className="add-job-button"
-              onClick={() => setShowForm(true)}
-            >
-              + Add Your First Job
-            </button>
-          )}
         </div>
       ) : (
         <div className="jobs-grid">
           {filteredJobs.map((job) => (
-            <article className="job-card" key={job.id}>
+            <article className="job-card" key={`${job.is_discovered ? "discovered" : "manual"}-${job.id}`}>
               <div className="job-card-top">
                 <div className="company-avatar">
                   {job.company?.charAt(0)?.toUpperCase() || "J"}
                 </div>
 
-                <button
-                  className="delete-job-button"
-                  onClick={() => handleDelete(job.id)}
-                  title="Delete job"
-                  aria-label={`Delete ${job.title}`}
-                >
-                  ×
-                </button>
+                {!job.is_discovered && (
+                  <button
+                    className="delete-job-button"
+                    onClick={() => handleDeleteJob(job.id)}
+                    title="Delete job"
+                  >
+                    ×
+                  </button>
+                )}
               </div>
 
               <div className="job-card-content">
-                <span className="job-source">{job.source || "Manual"}</span>
+                <span className="job-source">
+                  {job.display_source}
+                </span>
+
                 <h3>{job.title}</h3>
                 <p className="job-company">{job.company}</p>
 
                 <p className="job-location">
-                  <span>⌖</span> {job.location}
+                  <span>⌖</span> {job.location || "Not specified"}
                 </p>
 
                 <p className="job-description">
-                  {job.description.length > 180
+                  {(job.description || "").length > 180
                     ? `${job.description.slice(0, 180)}...`
-                    : job.description}
+                    : job.description || "No description available."}
                 </p>
 
                 <div className="job-skills">
@@ -361,8 +689,10 @@ export default function Jobs() {
 
               <div className="job-card-footer">
                 <span>
-                  {job.created_at
-                    ? new Date(job.created_at).toLocaleDateString()
+                  {job.discovered_at || job.created_at
+                    ? new Date(
+                        job.discovered_at || job.created_at
+                      ).toLocaleDateString()
                     : "Recently added"}
                 </span>
 

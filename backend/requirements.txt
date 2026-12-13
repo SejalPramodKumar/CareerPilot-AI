@@ -1,8 +1,29 @@
+
+# Core backend framework
 fastapi
 uvicorn[standard]
+
+# Database and data validation
 sqlalchemy
 pydantic[email]
 pydantic-settings
+
+# Authentication and password security
 PyJWT
 pwdlib[argon2]
+cryptography
 python-multipart
+
+# HTTP requests and website content extraction
+httpx
+beautifulsoup4
+
+# Resume document processing
+pypdf
+python-docx
+
+# Gmail OAuth and Gmail API
+google-api-python-client
+google-auth
+google-auth-oauthlib
+google-auth-httplib2
