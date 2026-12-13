@@ -1,6 +1,15 @@
 
-from sqlalchemy import Column, Integer, String, ForeignKey, JSON
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    Text,
+    ForeignKey,
+    JSON,
+    DateTime,
+)
 from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
 
 from database import Base
 
@@ -20,6 +29,12 @@ class User(Base):
         cascade="all, delete-orphan"
     )
 
+    jobs = relationship(
+        "Job",
+        back_populates="user",
+        cascade="all, delete-orphan"
+    )
+
 
 class UserProfile(Base):
     __tablename__ = "user_profiles"
@@ -36,3 +51,33 @@ class UserProfile(Base):
     education = Column(String, nullable=True)
 
     user = relationship("User", back_populates="profile")
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True
+    )
+
+    title = Column(String(250), nullable=False)
+    company = Column(String(250), default="Not specified")
+    location = Column(String(250), default="Not specified")
+
+    description = Column(Text, nullable=False)
+    application_url = Column(Text, nullable=True)
+
+    source = Column(String(100), default="Manual")
+    skills = Column(JSON, default=list)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
+
+    user = relationship("User", back_populates="jobs")

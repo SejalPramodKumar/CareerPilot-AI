@@ -1,0 +1,209 @@
+
+.preferences-page {
+  max-width: 1050px;
+  margin: 0 auto;
+  padding-bottom: 30px;
+}
+
+.preferences-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 28px;
+}
+
+.preferences-header h1 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(25px, 3vw, 34px);
+  letter-spacing: -1px;
+  margin: 10px 0;
+}
+
+.preferences-header p {
+  color: #9296b0;
+  font-size: 13px;
+  line-height: 1.7;
+  max-width: 600px;
+}
+
+.preferences-header-icon {
+  font-size: 75px;
+  color: #9875ff;
+  text-shadow: 0 0 40px rgba(152,117,255,.5);
+}
+
+.preferences-form {
+  background: #111426;
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 16px;
+  padding: 30px;
+}
+
+.preference-section {
+  padding: 25px 0;
+  border-bottom: 1px solid rgba(255,255,255,.07);
+}
+
+.preference-section:first-child {
+  padding-top: 5px;
+}
+
+.preference-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+  margin-bottom: 20px;
+}
+
+.preference-number {
+  color: #55d9e9;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  background: rgba(85,217,233,.09);
+  padding: 8px 10px;
+  border-radius: 7px;
+}
+
+.preference-title h3 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 16px;
+  margin: 0 0 6px;
+}
+
+.preference-title p {
+  font-size: 11px;
+  color: #9296b0;
+  margin: 0;
+}
+
+.preference-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.preference-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #171b32;
+  border: 1px solid rgba(255,255,255,.09);
+  color: #b7bad0;
+  border-radius: 8px;
+  font-size: 11px;
+  transition: .2s;
+}
+
+.preference-chip:hover {
+  border-color: #9875ff;
+  color: white;
+}
+
+.preference-chip.active {
+  background: rgba(152,117,255,.15);
+  border-color: #9875ff;
+  color: #c9b8ff;
+}
+
+.preference-chip > span {
+  font-size: 14px;
+  color: #55d9e9;
+}
+
+.preference-input {
+  width: 100%;
+  padding: 13px 14px;
+  background: #0c0f20;
+  border: 1px solid rgba(255,255,255,.1);
+  color: #f2f2fa;
+  border-radius: 8px;
+  outline: none;
+  font-family: inherit;
+  font-size: 12px;
+  transition: .2s;
+}
+
+.preference-input:focus {
+  border-color: #9875ff;
+  box-shadow: 0 0 0 3px rgba(152,117,255,.1);
+}
+
+.preference-input::placeholder {
+  color: #6e748f;
+}
+
+.preference-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+
+.preference-fields label {
+  display: block;
+  margin-bottom: 9px;
+  color: #b7bad0;
+  font-size: 11px;
+}
+
+.preference-message {
+  padding: 13px 15px;
+  border-radius: 8px;
+  margin-top: 20px;
+  font-size: 12px;
+}
+
+.preference-message.success {
+  color: #8ee8c4;
+  background: rgba(65,205,150,.1);
+  border: 1px solid rgba(65,205,150,.2);
+}
+
+.preference-message.error {
+  color: #ffaaa8;
+  background: rgba(255,100,100,.08);
+  border: 1px solid rgba(255,100,100,.2);
+}
+
+.preference-submit {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  padding-top: 25px;
+}
+
+.preference-submit p {
+  color: #858aa6;
+  font-size: 11px;
+}
+
+.preference-loading {
+  color: #a58aff;
+  padding: 40px;
+  text-align: center;
+}
+
+@media (max-width: 650px) {
+  .preferences-form {
+    padding: 20px 15px;
+  }
+
+  .preferences-header-icon {
+    display: none;
+  }
+
+  .preference-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .preference-submit {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .preference-submit button {
+    width: 100%;
+  }
+}

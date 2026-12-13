@@ -1,37 +1,76 @@
+
 const API_BASE_URL = "/api";
 
-export async function registerUser(userData) {
-  const response = await fetch(`${API_BASE_URL}/auth/register`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(userData),
+function getToken() {
+  return localStorage.getItem("access_token");
+}
+
+async function apiRequest(endpoint, options = {}) {
+  const token = getToken();
+
+  const headers = {
+    ...(options.body ? { "Content-Type": "application/json" } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...options.headers,
+  };
+
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    headers,
   });
 
-  const data = await response.json();
+  const text = await response.text();
+
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error("Server returned an invalid response.");
+  }
 
   if (!response.ok) {
-    throw new Error(data.detail || "Registration failed");
+    if (response.status === 401) {
+      localStorage.removeItem("access_token");
+    }
+
+    throw new Error(
+      data.detail || data.message || "Something went wrong."
+    );
   }
 
   return data;
 }
 
-export async function loginUser(credentials) {
-  const response = await fetch(`${API_BASE_URL}/auth/login`, {
+// Register a new user
+export async function registerUser(userData) {
+  return apiRequest("/auth/register", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    body: JSON.stringify(userData),
+  });
+}
+
+// Login existing user
+export async function loginUser(credentials) {
+  return apiRequest("/auth/login", {
+    method: "POST",
     body: JSON.stringify(credentials),
   });
+}
 
-  const data = await response.json();
+// Fetch logged-in user's preferences
+export async function getProfile() {
+  return apiRequest("/profile");
+}
 
-  if (!response.ok) {
-    throw new Error(data.detail || "Login failed");
-  }
+// Save or update preferences
+export async function updateProfile(profileData) {
+  return apiRequest("/profile", {
+    method: "PUT",
+    body: JSON.stringify(profileData),
+  });
+}
 
-  return data;
+// Logout
+export function logoutUser() {
+  localStorage.removeItem("access_token");
 }
